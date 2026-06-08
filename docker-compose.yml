@@ -1,0 +1,403 @@
+
+
+networks:
+  pulse-net:
+    driver: bridge
+
+volumes:
+  pg_auth:
+  pg_user:
+  pg_fitness:
+  pg_nutrition:
+  pg_dermacare:
+  pg_mental:
+  pg_health_score:
+  redis_data:
+  rabbitmq_data:
+
+services:
+
+  # ─────────────────────────────────────────
+  # INFRASTRUCTURE
+  # ─────────────────────────────────────────
+
+  redis:
+    image: redis:7-alpine
+    container_name: pulse-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - pulse-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: pulse-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: pulse
+      RABBITMQ_DEFAULT_PASS: pulsepass
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - pulse-net
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+  # ─────────────────────────────────────────
+  # DATABASES (one per service)
+  # ─────────────────────────────────────────
+
+  db-auth:
+    image: postgres:16-alpine
+    container_name: pulse-db-auth
+    environment:
+      POSTGRES_DB: pulse_auth
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulsepass
+    volumes:
+      - pg_auth:/var/lib/postgresql/data
+      - ./infra/postgres/auth_schema.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5433:5432"
+    networks:
+      - pulse-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse_auth"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db-user:
+    image: postgres:16-alpine
+    container_name: pulse-db-user
+    environment:
+      POSTGRES_DB: pulse_user
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulsepass
+    volumes:
+      - pg_user:/var/lib/postgresql/data
+      - ./infra/postgres/user_schema.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5434:5432"
+    networks:
+      - pulse-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db-fitness:
+    image: postgres:16-alpine
+    container_name: pulse-db-fitness
+    environment:
+      POSTGRES_DB: pulse_fitness
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulsepass
+    volumes:
+      - pg_fitness:/var/lib/postgresql/data
+      - ./infra/postgres/fitness_schema.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5435:5432"
+    networks:
+      - pulse-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse_fitness"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db-nutrition:
+    image: postgres:16-alpine
+    container_name: pulse-db-nutrition
+    environment:
+      POSTGRES_DB: pulse_nutrition
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulsepass
+    volumes:
+      - pg_nutrition:/var/lib/postgresql/data
+      - ./infra/postgres/nutrition_schema.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5436:5432"
+    networks:
+      - pulse-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse_nutrition"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db-dermacare:
+    image: postgres:16-alpine
+    container_name: pulse-db-dermacare
+    environment:
+      POSTGRES_DB: pulse_dermacare
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulsepass
+    volumes:
+      - pg_dermacare:/var/lib/postgresql/data
+      - ./infra/postgres/dermacare_schema.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5437:5432"
+    networks:
+      - pulse-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse_dermacare"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db-mental:
+    image: postgres:16-alpine
+    container_name: pulse-db-mental
+    environment:
+      POSTGRES_DB: pulse_mental
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulsepass
+    volumes:
+      - pg_mental:/var/lib/postgresql/data
+      - ./infra/postgres/mental_schema.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5438:5432"
+    networks:
+      - pulse-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse_mental"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db-health-score:
+    image: postgres:16-alpine
+    container_name: pulse-db-health-score
+    environment:
+      POSTGRES_DB: pulse_health_score
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulsepass
+    volumes:
+      - pg_health_score:/var/lib/postgresql/data
+      - ./infra/postgres/health_score_schema.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5439:5432"
+    networks:
+      - pulse-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse_health_score"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─────────────────────────────────────────
+  # MICROSERVICES
+  # ─────────────────────────────────────────
+
+  auth-service:
+    build: ./services/auth-service
+    container_name: pulse-auth
+    environment:
+      DB_URL: postgres://pulse:pulsepass@db-auth:5432/pulse_auth?sslmode=disable
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://pulse:pulsepass@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:-supersecretjwtkey_changeme}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-superrefreshjwtkey_changeme}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      PORT: 8001
+    ports:
+      - "8001:8001"
+    depends_on:
+      db-auth:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pulse-net
+    restart: on-failure
+
+  user-service:
+    build: ./services/user-service
+    container_name: pulse-user
+    environment:
+      DB_URL: postgres://pulse:pulsepass@db-user:5432/pulse_user?sslmode=disable
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://pulse:pulsepass@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:-supersecretjwtkey_changeme}
+      PORT: 8002
+    ports:
+      - "8002:8002"
+    depends_on:
+      db-user:
+        condition: service_healthy
+    networks:
+      - pulse-net
+    restart: on-failure
+
+  fitness-service:
+    build: ./services/fitness-service
+    container_name: pulse-fitness
+    environment:
+      DB_URL: postgres://pulse:pulsepass@db-fitness:5432/pulse_fitness?sslmode=disable
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://pulse:pulsepass@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:-supersecretjwtkey_changeme}
+      PORT: 8003
+    ports:
+      - "8003:8003"
+    depends_on:
+      db-fitness:
+        condition: service_healthy
+    networks:
+      - pulse-net
+    restart: on-failure
+
+  nutrition-service:
+    build: ./services/nutrition-service
+    container_name: pulse-nutrition
+    environment:
+      DATABASE_URL: postgresql://pulse:pulsepass@db-nutrition:5432/pulse_nutrition
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://pulse:pulsepass@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:-supersecretjwtkey_changeme}
+      PORT: 8004
+    ports:
+      - "8004:8004"
+    depends_on:
+      db-nutrition:
+        condition: service_healthy
+    networks:
+      - pulse-net
+    restart: on-failure
+
+  dermacare-service:
+    build: ./services/dermacare-service
+    container_name: pulse-dermacare
+    environment:
+      DATABASE_URL: postgresql://pulse:pulsepass@db-dermacare:5432/pulse_dermacare
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://pulse:pulsepass@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:-supersecretjwtkey_changeme}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_S3_BUCKET: ${AWS_S3_BUCKET:-pulse-skin-photos}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      PORT: 8005
+    ports:
+      - "8005:8005"
+    depends_on:
+      db-dermacare:
+        condition: service_healthy
+    networks:
+      - pulse-net
+    restart: on-failure
+
+  mental-service:
+    build: ./services/mental-service
+    container_name: pulse-mental
+    environment:
+      DATABASE_URL: postgres://pulse:pulsepass@db-mental:5432/pulse_mental
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://pulse:pulsepass@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:-supersecretjwtkey_changeme}
+      PORT: 8006
+    ports:
+      - "8006:8006"
+    depends_on:
+      db-mental:
+        condition: service_healthy
+    networks:
+      - pulse-net
+    restart: on-failure
+
+  ai-coach-service:
+    build: ./services/ai-coach-service
+    container_name: pulse-ai-coach
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-supersecretjwtkey_changeme}
+      PORT: 8007
+    ports:
+      - "8007:8007"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - pulse-net
+    restart: on-failure
+
+  health-score-service:
+    build: ./services/health-score-service
+    container_name: pulse-health-score
+    environment:
+      DATABASE_URL: postgresql://pulse:pulsepass@db-health-score:5432/pulse_health_score
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://pulse:pulsepass@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:-supersecretjwtkey_changeme}
+      FITNESS_SERVICE_URL: http://fitness-service:8003
+      NUTRITION_SERVICE_URL: http://nutrition-service:8004
+      MENTAL_SERVICE_URL: http://mental-service:8006
+      PORT: 8008
+    ports:
+      - "8008:8008"
+    depends_on:
+      db-health-score:
+        condition: service_healthy
+    networks:
+      - pulse-net
+    restart: on-failure
+
+  # ─────────────────────────────────────────
+  # API GATEWAY (Nginx)
+  # ─────────────────────────────────────────
+
+  gateway:
+    build: ./gateway
+    container_name: pulse-gateway
+    ports:
+      - "80:80"
+    depends_on:
+      - auth-service
+      - user-service
+      - fitness-service
+      - nutrition-service
+      - dermacare-service
+      - mental-service
+      - ai-coach-service
+      - health-score-service
+    networks:
+      - pulse-net
+    restart: on-failure
+
+  # ─────────────────────────────────────────
+  # FRONTEND
+  # ─────────────────────────────────────────
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_RAPIDAPI_KEY: 36f02176a9mshafc213ec83877b3p147c82jsnb3e70b5260a3
+    container_name: pulse-frontend
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:80
+      NEXT_PUBLIC_WS_URL: ws://localhost:80
+      NEXT_PUBLIC_RAPIDAPI_KEY: 36f02176a9mshafc213ec83877b3p147c82jsnb3e70b5260a3
+    ports:
+      - "3000:3000"
+    depends_on:
+      - gateway
+    networks:
+      - pulse-net
+    restart: on-failure
